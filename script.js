@@ -47,7 +47,7 @@ const PORTFOLIO_CONFIG = {
     // ici https://elbakkioui.goatcounter.com. Dans ses réglages, l'option « Allow adding
     // visitor counts on your website » doit être cochée.
     goatcounterCode: 'elbakkioui',
-    visitesAnterieures: 0,                  // visites passées à ajouter au total (0 si inconnu)
+    visitesAnterieures: 2320,                  // visites passées à ajouter au total (0 si inconnu)
     fuseauHoraire: 'Africa/Casablanca',     // fuseau utilisé pour « aujourd'hui »
     heartbeatMs: 60000,                     // rafraîchissement « en ligne » (1 min)
     forcerHautDePage: true,                 // page affichée en haut à chaque chargement
