@@ -15,7 +15,7 @@
 // Version 4 : lecture seule (visionneuse intégrée, raccourcis d'impression bloqués).
 //
 // Version 5 (novembre 2026) — SITE AUTONOME, SANS GOOGLE DRIVE :
-//  • Google Drive et GoatCounter entièrement retirés (plus aucune redirection externe) ;
+//  • Google Drive entièrement retiré (plus aucune redirection externe) ;
 //  • chaque document s'ouvre d'un clic dans la visionneuse du site (PDF.js), identique
 //    dans les modes libre et privé : pages affichées à la demande, navigation page par
 //    page, zoom, plein écran, aucune commande de téléchargement ni d'impression ;
@@ -25,6 +25,10 @@
 //  • statistiques réelles côté serveur (base SQLite), fuseau Africa/Casablanca ;
 //  • page de lecture partageable lire.php?d=… ; masquage des rubriques vides ;
 //  • PDF.js 4 (module ES) ; isEvalSupported:false conservé (faille CVE-2024-4367 des versions < 4.2.67).
+//
+// Version 6 (décembre 2026) — COMPTEUR DE VISITES RÉEL SUR GITHUB PAGES :
+//  • GitHub Pages n'exécute pas PHP : sans api.php, les visites sont comptées par
+//    GoatCounter (compteur commun à tous les visiteurs), et non plus par le navigateur.
 //
 // RAPPEL HONNÊTE : la visionneuse empêche le téléchargement et l'impression proposés
 // par l'interface et dissuade la copie ; elle ne peut pas empêcher une capture d'écran,
@@ -39,6 +43,12 @@
 // ╚═════════════════════════════════════════════════════════════════════╝
 const PORTFOLIO_CONFIG = {
     apiUrl: 'api.php',                      // backend PHP (même dossier que index.html)
+    // Compteur utilisé quand api.php est absent (GitHub Pages) : code du compte GoatCounter,
+    // ici https://elbakkioui.goatcounter.com. Dans ses réglages, l'option « Allow adding
+    // visitor counts on your website » doit être cochée.
+    goatcounterCode: 'elbakkioui',
+    visitesAnterieures: 0,                  // visites passées à ajouter au total (0 si inconnu)
+    fuseauHoraire: 'Africa/Casablanca',     // fuseau utilisé pour « aujourd'hui »
     heartbeatMs: 60000,                     // rafraîchissement « en ligne » (1 min)
     forcerHautDePage: true,                 // page affichée en haut à chaque chargement
     debug: ['localhost', '127.0.0.1'].includes(window.location.hostname),
@@ -909,7 +919,7 @@ class PortfolioApp {
                 this.server = null;
                 // Hébergement statique (GitHub Pages…) : pas de serveur PHP, tout est en accès libre.
                 this.updateModeIndicator('libre');
-                this.initVisitorCounter();   // compteur local de secours
+                this.initGoatCounter();      // compteur commun à tous les visiteurs
             }
         })();
         return this.serverReady;
@@ -976,6 +986,51 @@ class PortfolioApp {
         this.animateCounter(document.getElementById('current-visitors'), visites.online);
         this.animateCounter(document.getElementById('today-visitors'), visites.today);
         if (totalEl) totalEl.title = `Depuis l'ouverture du site — journée comptée selon le fuseau ${visites.tz}`;
+    }
+
+    /** Compteur commun à tous les visiteurs, pour un hébergement sans PHP (GitHub Pages). */
+    async initGoatCounter() {
+        const code = PORTFOLIO_CONFIG.goatcounterCode;
+        const totalEl = document.getElementById('total-visitors');
+        const todayEl = document.getElementById('today-visitors');
+        // GoatCounter ne mesure pas les visiteurs « en ligne » : rubrique masquée plutôt qu'inventée.
+        const onlineItem = document.getElementById('current-visitors')?.closest('.info-item');
+        if (onlineItem) onlineItem.style.display = 'none';
+
+        // Enregistrement de la visite (script officiel GoatCounter)
+        const s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://gc.zgo.at/count.js';
+        s.dataset.goatcounter = `https://${code}.goatcounter.com/count`;
+        document.head.appendChild(s);
+
+        // Lecture des totaux
+        const base = `https://${code}.goatcounter.com/counter/TOTAL.json`;
+        const lire = async (url) => {
+            const r = await fetch(url);
+            if (r.status === 404) return 0;      // aucune visite sur la période
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return Number.parseInt(String((await r.json()).count).replace(/\D/g, ''), 10) || 0;
+        };
+        const afficher = async (el, url, ajout, titre) => {
+            if (!el) return;
+            try {
+                this.animateCounter(el, await lire(url) + ajout);
+                el.title = titre;
+            } catch (error) {
+                el.textContent = '—';            // jamais de faux nombre
+                el.title = 'Statistiques momentanément indisponibles';
+                console.warn('Compteur GoatCounter indisponible :', error.message);
+            }
+        };
+        const today = new Intl.DateTimeFormat('en-CA', {
+            timeZone: PORTFOLIO_CONFIG.fuseauHoraire, year: 'numeric', month: '2-digit', day: '2-digit'
+        }).format(new Date());                   // AAAA-MM-JJ
+        const note = 'GoatCounter — mise à jour toutes les quelques heures';
+        await Promise.all([
+            afficher(totalEl, base, Number(PORTFOLIO_CONFIG.visitesAnterieures) || 0, `Visites totales (${note})`),
+            afficher(todayEl, `${base}?start=${today}`, 0, `Visites du jour (${note})`)
+        ]);
     }
 
     startHeartbeat() {
@@ -1605,8 +1660,8 @@ class PortfolioApp {
     // =====================================================================
     // 14. COMPTEUR DE VISITEURS LOCAL (secours sans serveur)
     // =====================================================================
-    // Limite : ne compte que les visites de CE navigateur ; utilisé seulement si
-    // api.php ne répond pas. Les statistiques officielles sont celles du serveur.
+    // Limite : ne compte que les visites de CE navigateur ; utilisé seulement quand
+    // index.html est ouvert directement depuis l'ordinateur (file://).
 
     initVisitorCounter() {
         setTimeout(() => this.setupVisitorCounter(), 100);
